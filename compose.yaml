@@ -1,0 +1,37 @@
+# Long-running deployment using the Streamable HTTP transport.
+#
+#   cp .env.example .env   # fill in PAPERLESS_URL, PAPERLESS_TOKEN, MCP_AUTH_TOKEN
+#   docker compose up -d
+#
+# MCP endpoint: http://localhost:8000/mcp   (Authorization: Bearer $MCP_AUTH_TOKEN)
+# Health:       http://localhost:8000/healthz
+services:
+  paperless-mcp:
+    image: ghcr.io/mbosch81/paperless-ngx-mcp:${MCP_IMAGE_TAG:-latest}
+    build: .
+    container_name: paperless-mcp
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MCP_TRANSPORT: http
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8000"
+    ports:
+      # Bound to localhost by default - put a TLS reverse proxy in front for remote access.
+      - "127.0.0.1:8000:8000"
+    # Hardening
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+          cpus: "1.0"
+    # Optional: enable the upload tool (also needs PAPERLESS_ENABLE_WRITE=true and
+    # PAPERLESS_UPLOAD_DIR=/uploads in .env)
+    # volumes:
+    #   - ./uploads:/uploads:ro

@@ -1,0 +1,113 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "paperless-ngx-mcp"
+dynamic = ["version"]
+description = "Production-grade Model Context Protocol (MCP) server for Paperless-ngx"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+keywords = ["mcp", "model-context-protocol", "paperless-ngx", "dms", "llm", "ai"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Framework :: AsyncIO",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business",
+    "Typing :: Typed",
+]
+dependencies = [
+    "mcp>=2.3,<3",
+    "httpx>=0.28,<1",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "starlette>=0.45",
+    "uvicorn>=0.34",
+]
+
+[project.scripts]
+paperless-ngx-mcp = "paperless_mcp.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/mbosch81/paperless-ngx-mcp"
+Issues = "https://github.com/mbosch81/paperless-ngx-mcp/issues"
+Changelog = "https://github.com/mbosch81/paperless-ngx-mcp/blob/main/CHANGELOG.md"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "anyio>=4.6",
+    "pytest-cov>=6.0",
+    "ruff>=0.9",
+    "mypy>=1.14",
+    "pip-audit>=2.7",
+]
+
+[tool.hatch.version]
+path = "src/paperless_mcp/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/paperless_mcp"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE", "CHANGELOG.md"]
+
+# ------------------------------------------------------------------ ruff
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",   # pycodestyle / pyflakes
+    "I",             # isort
+    "B",             # bugbear
+    "UP",            # pyupgrade
+    "S",             # bandit (security)
+    "SIM",           # simplify
+    "C4", "C90",     # comprehensions, complexity
+    "RUF",
+    "ASYNC",
+    "N",
+    "PT",
+    "LOG",
+]
+ignore = ["RUF001", "RUF002", "RUF003"]  # allow typographic characters (…) in strings
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S108"]
+
+# ------------------------------------------------------------------ mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+files = ["src"]
+plugins = ["pydantic.mypy"]
+
+# ------------------------------------------------------------------ pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers -m \"not integration\" --cov=paperless_mcp --cov-report=term-missing --cov-fail-under=85"
+markers = [
+    "integration: talks to a real Paperless-ngx instance (needs PAPERLESS_URL/PAPERLESS_TOKEN)",
+]
+filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
+
+[tool.coverage.run]
+branch = true
+source = ["paperless_mcp"]
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:", "pragma: no cover", "raise AssertionError"]
