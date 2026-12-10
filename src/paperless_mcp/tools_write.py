@@ -1,8 +1,9 @@
 """Mutating MCP tools.
 
-Only registered when ``PAPERLESS_ENABLE_WRITE=true``. Every call re-checks the
-policy, validates its input and emits an audit log record. There are
-intentionally **no delete tools**.
+Edit tools are only registered when ``PAPERLESS_ENABLE_WRITE=true``; the upload
+tools also with ``PAPERLESS_ENABLE_UPLOAD=true`` (upload-only mode). Every call
+re-checks the policy, validates its input and emits an audit log record. There
+are intentionally **no delete tools**.
 """
 
 # NOTE: no ``from __future__ import annotations`` - see tools_read.py.
@@ -18,14 +19,16 @@ from pydantic import Field
 
 from .context import AppContext
 from .formatting import load_name_maps, summarize_document, summarize_note, summarize_object
-from .guard import require_write, tool_errors
+from .guard import require_upload, require_write, tool_errors
 from .logging_setup import audit
 
 MAX_BULK_DOCUMENTS = 100
+MAX_LISTED_UPLOADS = 500
 
 WRITE = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
 )
+LIST_UPLOADS = ToolAnnotations(read_only_hint=True, open_world_hint=False, idempotent_hint=True)
 WRITE_NON_IDEMPOTENT = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
 )
@@ -217,40 +220,82 @@ def register_write_tools(server: MCPServer, app: AppContext) -> None:  # noqa: C
         audit("object.create", object_type=object_type, object_id=created.get("id"), object_name=name)
         return {"created": True, "object_type": object_type, "object": summarize_object(object_type, created)}
 
+
+def register_upload_tools(server: MCPServer, app: AppContext) -> None:
+    """Upload tools: registered with PAPERLESS_ENABLE_UPLOAD or PAPERLESS_ENABLE_WRITE.
+
+    Upload-only mode lets an assistant add new documents without being able to
+    change existing ones.
+    """
+    client = app.client
+    settings = app.settings
     upload_root = settings.paperless_upload_dir
-    if settings.upload_enabled and upload_root is not None:
-        max_bytes = settings.paperless_max_upload_mb * 1024 * 1024
+    if not settings.upload_enabled or upload_root is None:
+        return
+    max_bytes = settings.paperless_max_upload_mb * 1024 * 1024
 
-        @server.tool(title="Upload document", annotations=WRITE_NON_IDEMPOTENT)
-        @tool_errors
-        async def upload_document(
-            file_path: Annotated[
-                str,
-                Field(description=f"Path of the file, relative to the upload directory ({upload_root})"),
-            ],
-            title: Annotated[str | None, Field(max_length=128)] = None,
-            correspondent_id: Annotated[int | None, Field(ge=1)] = None,
-            document_type_id: Annotated[int | None, Field(ge=1)] = None,
-            storage_path_id: Annotated[int | None, Field(ge=1)] = None,
-            tag_ids: Annotated[list[int] | None, Field(description="Tags to assign")] = None,
-            created: Annotated[dt.date | None, Field(description="Document date (YYYY-MM-DD)")] = None,
-            archive_serial_number: Annotated[int | None, Field(ge=0)] = None,
-        ) -> dict[str, Any]:
-            """Upload a file from the upload directory for consumption.
+    @server.tool(title="List files in the upload directory", annotations=LIST_UPLOADS)
+    @tool_errors
+    async def list_upload_files(
+        limit: Annotated[int, Field(ge=1, le=MAX_LISTED_UPLOADS, description="Max files to list")] = 100,
+    ) -> dict[str, Any]:
+        """List files waiting in the upload directory (newest first), for upload_document."""
+        require_upload(settings)
+        files: list[dict[str, Any]] = []
+        total = 0
+        for path in upload_root.rglob("*"):
+            rel = path.relative_to(upload_root)
+            if any(part.startswith(".") for part in rel.parts) or not path.is_file() or path.is_symlink():
+                continue
+            total += 1
+            stat = path.stat()
+            files.append(
+                {
+                    "file_path": rel.as_posix(),
+                    "size_bytes": stat.st_size,
+                    "modified": dt.datetime.fromtimestamp(stat.st_mtime, tz=dt.UTC).isoformat(),
+                    "too_large": stat.st_size > max_bytes,
+                }
+            )
+        files.sort(key=lambda f: f["modified"], reverse=True)
+        return {
+            "upload_dir": str(upload_root),
+            "total": total,
+            "max_upload_mb": settings.paperless_max_upload_mb,
+            "files": files[:limit],
+        }
 
-            Processing is asynchronous: poll get_tasks with the returned task_id.
-            """
-            require_write(settings, "upload_document")
-            resolved = resolve_upload_path(upload_root, file_path, max_bytes)
-            fields: dict[str, Any] = {
-                "title": title,
-                "correspondent": correspondent_id,
-                "document_type": document_type_id,
-                "storage_path": storage_path_id,
-                "tags": _validate_ids(tag_ids, "tag_ids") or None,
-                "created": created.isoformat() if created else None,
-                "archive_serial_number": archive_serial_number,
-            }
-            task_id = await client.upload_document(resolved, fields)
-            audit("document.upload", file=resolved.name, size=resolved.stat().st_size, task_id=task_id)
-            return {"queued": True, "task_id": task_id, "file": resolved.name}
+    @server.tool(title="Upload document", annotations=WRITE_NON_IDEMPOTENT)
+    @tool_errors
+    async def upload_document(
+        file_path: Annotated[
+            str,
+            Field(description=f"Path of the file, relative to the upload directory ({upload_root})"),
+        ],
+        title: Annotated[str | None, Field(max_length=128)] = None,
+        correspondent_id: Annotated[int | None, Field(ge=1)] = None,
+        document_type_id: Annotated[int | None, Field(ge=1)] = None,
+        storage_path_id: Annotated[int | None, Field(ge=1)] = None,
+        tag_ids: Annotated[list[int] | None, Field(description="Tags to assign")] = None,
+        created: Annotated[dt.date | None, Field(description="Document date (YYYY-MM-DD)")] = None,
+        archive_serial_number: Annotated[int | None, Field(ge=0)] = None,
+    ) -> dict[str, Any]:
+        """Upload a file from the upload directory for consumption.
+
+        Processing is asynchronous: poll get_tasks with the returned task_id.
+        Confirm with the user before uploading; the file stays in the upload directory.
+        """
+        require_upload(settings)
+        resolved = resolve_upload_path(upload_root, file_path, max_bytes)
+        fields: dict[str, Any] = {
+            "title": title,
+            "correspondent": correspondent_id,
+            "document_type": document_type_id,
+            "storage_path": storage_path_id,
+            "tags": _validate_ids(tag_ids, "tag_ids") or None,
+            "created": created.isoformat() if created else None,
+            "archive_serial_number": archive_serial_number,
+        }
+        task_id = await client.upload_document(resolved, fields)
+        audit("document.upload", file=resolved.name, size=resolved.stat().st_size, task_id=task_id)
+        return {"queued": True, "task_id": task_id, "file": resolved.name}

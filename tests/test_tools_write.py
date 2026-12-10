@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
@@ -9,12 +10,12 @@ from mcp import Client
 
 from paperless_mcp.client import PaperlessClient
 from paperless_mcp.config import Settings
-from paperless_mcp.errors import WriteDisabledError
-from paperless_mcp.guard import require_write
+from paperless_mcp.errors import UploadDisabledError, WriteDisabledError
+from paperless_mcp.guard import require_upload, require_write
 from paperless_mcp.server import create_server
 
 from .conftest import DOCUMENT, FakePaperless, make_settings
-from .test_tools_read import WRITE_TOOLS, call, call_error
+from .test_tools_read import READ_TOOLS, WRITE_TOOLS, call, call_error
 
 pytestmark = pytest.mark.anyio
 
@@ -233,3 +234,72 @@ async def test_upload_size_limit(
         result = await c.call_tool("upload_document", {"file_path": "big.pdf"})
     assert result.is_error
     assert "upload limit" in result.content[0].text  # type: ignore[union-attr]
+
+
+# --------------------------------------------------------------------------- upload-only mode
+UPLOAD_TOOLS = {"list_upload_files", "upload_document"}
+
+
+@pytest.fixture
+async def upload_only(
+    upload_dir: Path, client_factory: Callable[[Settings], PaperlessClient]
+) -> AsyncIterator[Client]:
+    s = make_settings(paperless_enable_upload=True, paperless_upload_dir=upload_dir)
+    async with Client(create_server(s, client_factory(s))) as c:
+        yield c
+
+
+async def test_upload_only_mode_exposes_no_edit_tools(upload_only: Client) -> None:
+    tools = {t.name: t for t in (await upload_only.list_tools()).tools}
+    assert set(tools) == READ_TOOLS | UPLOAD_TOOLS
+    assert tools["list_upload_files"].annotations.read_only_hint is True  # type: ignore[union-attr]
+    assert tools["upload_document"].annotations.read_only_hint is False  # type: ignore[union-attr]
+
+
+async def test_upload_only_mode_uploads(upload_only: Client, fake: FakePaperless, upload_dir: Path) -> None:
+    (upload_dir / "scan.pdf").write_bytes(b"%PDF-1.7 data")
+    fake.json("POST", "/api/documents/post_document/", "task-9")
+    out = await call(upload_only, "upload_document", {"file_path": "scan.pdf", "title": "Scan"})
+    assert out == {"queued": True, "task_id": "task-9", "file": "scan.pdf"}
+    fake.json("GET", "/api/statistics/", {"documents_total": 1})
+    info = await call(upload_only, "get_server_info")
+    assert info["write_enabled"] is False
+    assert info["upload_enabled"] is True
+
+
+async def test_list_upload_files(upload_only: Client, upload_dir: Path) -> None:
+    (upload_dir / "old.pdf").write_bytes(b"1")
+    (upload_dir / "sub").mkdir()
+    (upload_dir / "sub" / "new.pdf").write_bytes(b"22")
+    (upload_dir / ".hidden.pdf").write_bytes(b"x")
+    (upload_dir / ".trash").mkdir()
+    (upload_dir / ".trash" / "gone.pdf").write_bytes(b"x")
+    os.utime(upload_dir / "old.pdf", (1_700_000_000, 1_700_000_000))
+    os.utime(upload_dir / "sub" / "new.pdf", (1_800_000_000, 1_800_000_000))
+
+    out = await call(upload_only, "list_upload_files")
+    assert out["total"] == 2
+    assert [f["file_path"] for f in out["files"]] == ["sub/new.pdf", "old.pdf"]
+    assert out["files"][0]["size_bytes"] == 2
+    assert out["files"][0]["too_large"] is False
+
+    limited = await call(upload_only, "list_upload_files", {"limit": 1})
+    assert limited["total"] == 2
+    assert len(limited["files"]) == 1
+
+
+async def test_list_upload_files_flags_too_large(
+    upload_dir: Path, client_factory: Callable[[Settings], PaperlessClient]
+) -> None:
+    s = make_settings(
+        paperless_enable_upload=True, paperless_upload_dir=upload_dir, paperless_max_upload_mb=1
+    )
+    (upload_dir / "big.pdf").write_bytes(b"0" * (1024 * 1024 + 1))
+    async with Client(create_server(s, client_factory(s))) as c:
+        out = await call(c, "list_upload_files")
+    assert out["files"][0]["too_large"] is True
+
+
+def test_require_upload_rejects_when_disabled() -> None:
+    with pytest.raises(UploadDisabledError, match="PAPERLESS_ENABLE_UPLOAD"):
+        require_upload(make_settings())

@@ -16,7 +16,7 @@ Only the latest minor release receives security fixes.
 |---|---|
 | Model performs unintended changes | Read-only by default (`PAPERLESS_ENABLE_WRITE=false`); write tools are not even registered. No delete tools exist. Bulk operations capped at 100 documents. Every write is audit-logged (`paperless_mcp.audit`). |
 | Over-privileged credentials | Use a dedicated Paperless user with minimal object permissions; Paperless enforces them server-side. |
-| Arbitrary file read via upload | Upload disabled unless `PAPERLESS_UPLOAD_DIR` is set; paths are resolved (symlinks included) and must stay inside it; size limit. |
+| Arbitrary file read via upload | Upload disabled unless `PAPERLESS_UPLOAD_DIR` is set (and either `PAPERLESS_ENABLE_UPLOAD` or `PAPERLESS_ENABLE_WRITE`); upload-only mode registers no edit tools; paths are resolved (symlinks included) and must stay inside it; size limit. |
 | Unauthenticated network access (HTTP transport) | `MCP_AUTH_TOKEN` mandatory unless explicitly overridden; constant-time comparison; DNS-rebinding protection via `MCP_ALLOWED_HOSTS`; default bind to localhost. |
 | Secret leakage | Tokens stored as `SecretStr`, never logged; upstream error bodies truncated and HTML pages suppressed; unexpected exceptions are reported generically to the client. |
 | Prompt injection via document content | Document text is returned as data. Clients should keep human confirmation for write tools enabled. |

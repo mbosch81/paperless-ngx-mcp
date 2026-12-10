@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .config import Settings
-from .errors import PaperlessMCPError, WriteDisabledError
+from .errors import PaperlessMCPError, UploadDisabledError, WriteDisabledError
 
 log = logging.getLogger(__name__)
 
@@ -55,3 +55,9 @@ def require_write(settings: Settings, operation: str) -> None:
     """Defence in depth: write tools re-check the policy at call time."""
     if not settings.paperless_enable_write:
         raise WriteDisabledError(operation)
+
+
+def require_upload(settings: Settings) -> None:
+    """Defence in depth: the upload tool re-checks its own policy at call time."""
+    if not settings.upload_enabled:
+        raise UploadDisabledError()

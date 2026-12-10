@@ -87,6 +87,17 @@ def test_upload_requires_write_and_dir(tmp_path: Path) -> None:
     assert s.paperless_upload_dir == tmp_path.resolve()
 
 
+def test_upload_only_mode(tmp_path: Path) -> None:
+    s = make_settings(paperless_upload_dir=tmp_path, paperless_enable_upload=True)
+    assert s.upload_enabled is True
+    assert s.paperless_enable_write is False
+
+
+def test_upload_only_requires_dir() -> None:
+    with pytest.raises(ConfigurationError, match="PAPERLESS_UPLOAD_DIR"):
+        make_settings(paperless_enable_upload=True)
+
+
 def test_mcp_path_normalised() -> None:
     assert make_settings(mcp_path="mcp/").mcp_path == "/mcp"
 

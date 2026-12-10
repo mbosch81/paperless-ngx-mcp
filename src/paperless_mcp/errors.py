@@ -34,6 +34,16 @@ class WriteDisabledError(PaperlessMCPError):
         self.operation = operation
 
 
+class UploadDisabledError(PaperlessMCPError):
+    """Raised when an upload is attempted while uploads are disabled."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Uploads are disabled. Set PAPERLESS_UPLOAD_DIR and PAPERLESS_ENABLE_UPLOAD=true "
+            "(upload only) or PAPERLESS_ENABLE_WRITE=true (all write tools)."
+        )
+
+
 class DownloadTooLargeError(PaperlessMCPError):
     """A document file exceeds ``PAPERLESS_MAX_DOWNLOAD_MB``."""
 

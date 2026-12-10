@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     paperless_enable_write: bool = Field(
         default=False, description="Register mutating tools. Disabled by default."
     )
+    paperless_enable_upload: bool = Field(
+        default=False,
+        description="Register upload_document WITHOUT the other write tools (needs PAPERLESS_UPLOAD_DIR).",
+    )
     paperless_upload_dir: Path | None = Field(
         default=None,
         description="Only files below this directory may be uploaded. Upload tool is disabled if unset.",
@@ -127,6 +131,8 @@ class Settings(BaseSettings):
                 "MCP_TRANSPORT=http requires MCP_AUTH_TOKEN. Set MCP_ALLOW_UNAUTHENTICATED=true "
                 "only if the endpoint is protected by other means (e.g. a reverse proxy)."
             )
+        if self.paperless_enable_upload and self.paperless_upload_dir is None:
+            raise ValueError("PAPERLESS_ENABLE_UPLOAD=true requires PAPERLESS_UPLOAD_DIR.")
         if self.paperless_upload_dir is not None:
             self.paperless_upload_dir = self.paperless_upload_dir.expanduser().resolve()
         return self
@@ -137,7 +143,9 @@ class Settings(BaseSettings):
 
     @property
     def upload_enabled(self) -> bool:
-        return self.paperless_enable_write and self.paperless_upload_dir is not None
+        return (
+            self.paperless_enable_write or self.paperless_enable_upload
+        ) and self.paperless_upload_dir is not None
 
 
 def load_settings(**overrides: object) -> Settings:

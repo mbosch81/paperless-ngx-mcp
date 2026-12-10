@@ -19,7 +19,7 @@ from .client import PaperlessClient
 from .config import Settings
 from .context import AppContext
 from .tools_read import register_read_tools
-from .tools_write import register_write_tools
+from .tools_write import register_upload_tools, register_write_tools
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +33,7 @@ Typical workflow:
 2. search_documents with a full-text `query` and/or filters to find documents.
 3. get_document to read a document's OCR text (page through long texts with content_offset).
 4. download_document only when the file itself matters (layout, stamps, signatures, images).
+5. In upload mode: list_upload_files, then upload_document - confirm with the user first.
 Call get_server_info to see whether write tools are enabled. Write operations change a
 production archive - confirm intent with the user before modifying documents.
 """
@@ -55,12 +56,12 @@ def create_server(settings: Settings, client: PaperlessClient | None = None) -> 
     register_read_tools(server, app)
     if settings.paperless_enable_write:
         register_write_tools(server, app)
-        log.warning(
-            "write tools enabled",
-            extra={"upload_enabled": settings.upload_enabled},
-        )
+        log.warning("write tools enabled", extra={"upload_enabled": settings.upload_enabled})
+    elif settings.upload_enabled:
+        log.warning("upload-only mode: upload tools enabled, edit tools are not registered")
     else:
         log.info("read-only mode: write tools are not registered")
+    register_upload_tools(server, app)
     return server
 
 

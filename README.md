@@ -8,7 +8,8 @@ A production-grade [Model Context Protocol](https://modelcontextprotocol.io) (MC
 [Paperless-ngx](https://docs.paperless-ngx.com). It lets AI assistants such as Claude search,
 read and (optionally) organise documents in your Paperless-ngx archive.
 
-- **Safe by default** – read-only unless `PAPERLESS_ENABLE_WRITE=true`; no delete operations at all;
+- **Safe by default** – read-only unless `PAPERLESS_ENABLE_WRITE=true` (or upload-only via
+  `PAPERLESS_ENABLE_UPLOAD=true`); no delete operations at all;
   uploads restricted to an allow-listed directory; every write is audit-logged.
 - **Two transports** – `stdio` (the MCP client starts the process / `docker run -i`) and
   **Streamable HTTP** (long-running container) with bearer-token auth, DNS-rebinding protection
@@ -44,7 +45,8 @@ Tested against Paperless-ngx with REST API version 9/10.
 | `bulk_assign` | write | Set correspondent / type / storage path on up to 100 documents |
 | `add_document_note` | write | Add a note |
 | `create_object` | write | Create tag, correspondent, document type or storage path |
-| `upload_document` | write | Upload a file from `PAPERLESS_UPLOAD_DIR` (only if configured) |
+| `list_upload_files` | read | Files waiting in `PAPERLESS_UPLOAD_DIR` (only if uploads are enabled) |
+| `upload_document` | write | Upload a file from `PAPERLESS_UPLOAD_DIR` (only if uploads are enabled) |
 
 Write tools are **not registered at all** in read-only mode, so a model cannot even see them.
 All tools carry MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`).
@@ -129,8 +131,9 @@ See [`.env.example`](.env.example).
 |---|---|---|
 | `PAPERLESS_URL` | – (required) | Base URL, e.g. `https://paperless.example.com` |
 | `PAPERLESS_TOKEN` | – (required) | API token |
-| `PAPERLESS_ENABLE_WRITE` | `false` | Register write tools |
-| `PAPERLESS_UPLOAD_DIR` | – | Enables `upload_document`; only files below this directory |
+| `PAPERLESS_ENABLE_WRITE` | `false` | Register write tools (edit + upload) |
+| `PAPERLESS_ENABLE_UPLOAD` | `false` | Upload-only mode: register just the upload tools, no edit tools |
+| `PAPERLESS_UPLOAD_DIR` | – | Required for uploads; only files below this directory can be uploaded |
 | `PAPERLESS_MAX_UPLOAD_MB` | `100` | Upload size limit |
 | `PAPERLESS_API_VERSION` | `9` | Pinned REST API version (`Accept: application/json; version=N`) |
 | `PAPERLESS_TIMEOUT` | `30` | Request timeout (s) |

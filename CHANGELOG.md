@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
+### Added
+- Upload-only mode: `PAPERLESS_ENABLE_UPLOAD=true` (with `PAPERLESS_UPLOAD_DIR`) registers the
+  upload tools without any edit tools, so an assistant can add documents but not change existing ones.
+- Read tool `list_upload_files`: files waiting in the upload directory (newest first, hidden files
+  skipped, oversize files flagged).
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
