@@ -32,6 +32,7 @@ Typical workflow:
 1. list_objects to translate tag / correspondent / document type names into ids.
 2. search_documents with a full-text `query` and/or filters to find documents.
 3. get_document to read a document's OCR text (page through long texts with content_offset).
+4. download_document only when the file itself matters (layout, stamps, signatures, images).
 Call get_server_info to see whether write tools are enabled. Write operations change a
 production archive - confirm intent with the user before modifying documents.
 """

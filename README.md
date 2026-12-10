@@ -33,6 +33,7 @@ Tested against Paperless-ngx with REST API version 9/10.
 | `get_server_info` | read | Connection status, enabled capabilities, archive statistics |
 | `search_documents` | read | Full-text search (Whoosh syntax) and filters: tags (all/any/none), correspondent, type, storage path, created/added date ranges, ASN, inbox |
 | `get_document` | read | Metadata + OCR text, paged via `content_offset` for long documents |
+| `download_document` | read | The file itself (archived PDF/A or original) as an embedded resource, size-limited |
 | `get_document_notes` | read | Notes on a document |
 | `get_document_metadata` | read | Checksums, file sizes, MIME types, embedded metadata |
 | `get_document_suggestions` | read | Paperless' own classification suggestions |
@@ -136,6 +137,7 @@ See [`.env.example`](.env.example).
 | `PAPERLESS_MAX_RETRIES` | `3` | Retries for idempotent requests / connection errors |
 | `PAPERLESS_CACHE_TTL` | `300` | Cache lifetime for id→name lookups (s), `0` disables |
 | `PAPERLESS_MAX_CONTENT_CHARS` | `20000` | Max OCR characters per `get_document` call |
+| `PAPERLESS_MAX_DOWNLOAD_MB` | `5` | Largest file `download_document` returns (base64 adds ~33 %; keep <= 7 behind the OpenAI Secure MCP Tunnel) |
 | `PAPERLESS_MAX_PAGE_SIZE` | `100` | Upper bound for page sizes |
 | `PAPERLESS_VERIFY_TLS` | `true` | TLS certificate verification |
 | `PAPERLESS_CA_BUNDLE` | – | Custom CA bundle (corporate PKI) |

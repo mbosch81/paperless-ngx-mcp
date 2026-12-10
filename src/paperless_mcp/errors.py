@@ -34,6 +34,16 @@ class WriteDisabledError(PaperlessMCPError):
         self.operation = operation
 
 
+class DownloadTooLargeError(PaperlessMCPError):
+    """A document file exceeds ``PAPERLESS_MAX_DOWNLOAD_MB``."""
+
+    def __init__(self, document_id: int, size_bytes: int, limit_mb: int) -> None:
+        super().__init__(
+            f"Document {document_id} is {size_bytes / 1_048_576:.1f} MB, above the download limit "
+            f"of {limit_mb} MB (PAPERLESS_MAX_DOWNLOAD_MB). Use get_document for its OCR text instead."
+        )
+
+
 class PaperlessConnectionError(PaperlessMCPError):
     """Raised when Paperless-ngx cannot be reached (DNS, TCP, TLS, timeout)."""
 

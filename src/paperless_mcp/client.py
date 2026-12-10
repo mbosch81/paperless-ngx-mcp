@@ -13,11 +13,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import re
 import ssl
 import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final, Literal
+from urllib.parse import unquote
 
 import httpx
 
@@ -57,6 +59,10 @@ _BACKOFF_BASE: Final[float] = 0.5
 _BACKOFF_CAP: Final[float] = 10.0
 
 Params = Mapping[str, Any]
+
+# Content-Disposition file names: RFC 5987 ``filename*=charset'lang'value`` beats plain ``filename``.
+_FILENAME_EXT: Final = re.compile(r"filename\*\s*=\s*([\w!#$%&+^`{}~-]*)'[^']*'([^;]+)", re.IGNORECASE)
+_FILENAME_PLAIN: Final = re.compile(r'filename\s*=\s*(?:"([^"]*)"|([^;]+))', re.IGNORECASE)
 
 
 def _clean_params(params: Params | None) -> dict[str, Any]:
@@ -100,6 +106,29 @@ def _retry_after(response: httpx.Response) -> float | None:
         return max(0.0, min(float(value), _BACKOFF_CAP * 3))
     except ValueError:
         return None
+
+
+def filename_from_disposition(header: str | None) -> str | None:
+    """Extract the file name from a ``Content-Disposition`` header (RFC 6266, ``filename*`` first)."""
+    if not header:
+        return None
+    name: str | None = None
+    extended = _FILENAME_EXT.search(header)
+    if extended:
+        charset = extended.group(1) or "utf-8"
+        try:
+            name = unquote(extended.group(2).strip(), encoding=charset, errors="replace")
+        except LookupError:  # unknown charset label
+            name = unquote(extended.group(2).strip(), encoding="utf-8", errors="replace")
+    else:
+        plain = _FILENAME_PLAIN.search(header)
+        if plain:
+            name = plain.group(1) if plain.group(1) is not None else plain.group(2).strip()
+    if not name:
+        return None
+    # Never hand a path to a client: keep only the last component.
+    name = name.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    return name or None
 
 
 def build_tls_verify(settings: Settings) -> bool | ssl.SSLContext:
@@ -334,6 +363,11 @@ class PaperlessClient:
     async def get_document_metadata(self, document_id: int) -> dict[str, Any]:
         data: dict[str, Any] = await self.get_json(f"/documents/{document_id}/metadata/")
         return data
+
+    async def download_document(self, document_id: int, *, original: bool) -> httpx.Response:
+        """Fetch the stored file: the archived PDF/A by default, the uploaded file if ``original``."""
+        params = {"original": True} if original else None
+        return await self.request("GET", f"/documents/{document_id}/download/", params=params)
 
     async def get_document_suggestions(self, document_id: int) -> dict[str, Any]:
         data: dict[str, Any] = await self.get_json(f"/documents/{document_id}/suggestions/")

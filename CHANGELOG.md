@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
+### Added
+- Read tool `download_document`: returns the archived PDF/A (or the original upload) as an MCP
+  embedded resource plus file name, MIME type, size and SHA-256. Limited by the new setting
+  `PAPERLESS_MAX_DOWNLOAD_MB` (default 5). How a client presents the file is up to the client.
+
 ## [0.1.0] - 2026-12-10
 
 ### Added

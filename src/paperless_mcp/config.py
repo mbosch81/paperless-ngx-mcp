@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     )
     paperless_max_upload_mb: int = Field(default=100, ge=1, le=2048)
     paperless_max_content_chars: int = Field(default=20_000, ge=500, le=1_000_000)
+    paperless_max_download_mb: int = Field(
+        default=5,
+        ge=1,
+        le=100,
+        description="Largest file download_document returns. Base64 adds ~33 %; the OpenAI "
+        "Secure MCP Tunnel caps a response at 10 MiB, so keep it <= 7 for ChatGPT.",
+    )
     paperless_max_page_size: int = Field(default=100, ge=1, le=1000)
 
     # --- MCP transport ------------------------------------------------------------

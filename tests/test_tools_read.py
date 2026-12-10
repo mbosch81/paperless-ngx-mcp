@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import httpx
 import pytest
 from mcp import Client
+from mcp.types import BlobResourceContents, EmbeddedResource, TextContent
 
-from paperless_mcp.client import PaperlessClient
+from paperless_mcp.client import PaperlessClient, filename_from_disposition
 from paperless_mcp.config import Settings
 from paperless_mcp.server import create_server
 
@@ -20,6 +24,7 @@ READ_TOOLS = {
     "get_document_notes",
     "get_document_metadata",
     "get_document_suggestions",
+    "download_document",
     "list_objects",
     "get_tasks",
 }
@@ -267,3 +272,116 @@ async def test_unexpected_exception_is_masked(
     msg = await call_error(mcp, "get_server_info")
     assert "Internal error in get_server_info" in msg
     assert "secret internals" not in msg
+
+
+# --------------------------------------------------------------------------- download_document
+PDF = b"%PDF-1.7\n% fake test document\n%%EOF\n"
+DISPOSITION = (
+    'attachment; filename="2025-01-01 ACME Invoice.pdf"; '
+    "filename*=utf-8''2025-01-01%20ACME%20Rechnung%20%C3%BC.pdf"
+)
+
+
+def pdf_response(body: bytes = PDF, disposition: str | None = DISPOSITION) -> httpx.Response:
+    headers = {"content-type": "application/pdf"}
+    if disposition:
+        headers["content-disposition"] = disposition
+    return httpx.Response(200, content=body, headers=headers)
+
+
+async def test_download_archive_version(mcp: Client, fake: FakePaperless) -> None:
+    fake.json(
+        "GET",
+        "/api/documents/42/metadata/",
+        {"has_archive_version": True, "archive_size": len(PDF), "original_size": 999},
+    )
+    fake.add("GET", "/api/documents/42/download/", pdf_response())
+    result = await mcp.call_tool("download_document", {"document_id": 42})
+    assert not result.is_error, result.content
+
+    assert "original" not in fake.last("GET", "/api/documents/42/download/").url.params
+    text, resource = result.content
+    assert isinstance(text, TextContent)
+    assert isinstance(resource, EmbeddedResource)
+    assert isinstance(resource.resource, BlobResourceContents)
+    assert base64.b64decode(resource.resource.blob) == PDF
+    assert resource.resource.mime_type == "application/pdf"
+    assert str(resource.resource.uri) == "paperless://documents/42/archive"
+
+    summary = result.structured_content
+    assert summary is not None
+    assert json.loads(text.text) == summary
+    assert summary["version"] == "archive"
+    assert summary["filename"] == "2025-01-01 ACME Rechnung \u00fc.pdf"  # RFC 5987 name wins
+    assert summary["size_bytes"] == len(PDF)
+    assert summary["sha256"] == hashlib.sha256(PDF).hexdigest()
+    assert summary["url"].endswith("/documents/42/details")
+    assert "note" not in summary
+
+
+async def test_download_falls_back_to_original(mcp: Client, fake: FakePaperless) -> None:
+    fake.json(
+        "GET",
+        "/api/documents/42/metadata/",
+        {"has_archive_version": False, "original_size": len(PDF), "original_filename": "scan.pdf"},
+    )
+    fake.add("GET", "/api/documents/42/download/", pdf_response(disposition=None))
+    result = await mcp.call_tool("download_document", {"document_id": 42})
+    summary = result.structured_content
+    assert summary is not None
+    assert fake.last("GET", "/api/documents/42/download/").url.params["original"] == "true"
+    assert summary["version"] == "original"
+    assert summary["filename"] == "scan.pdf"
+    assert "No archived version" in summary["note"]
+
+
+async def test_download_original_on_request(mcp: Client, fake: FakePaperless) -> None:
+    fake.json("GET", "/api/documents/42/metadata/", {"has_archive_version": True, "original_size": 5})
+    fake.add("GET", "/api/documents/42/download/", pdf_response(b"12345", disposition=None))
+    out = await call(mcp, "download_document", {"document_id": 42, "version": "original"})
+    assert out["version"] == "original"
+    assert out["filename"] == "document-42"
+    assert "note" not in out
+
+
+async def test_download_refused_before_fetching_when_too_large(mcp: Client, fake: FakePaperless) -> None:
+    fake.json(
+        "GET",
+        "/api/documents/42/metadata/",
+        {"has_archive_version": True, "archive_size": 6 * 1_048_576},
+    )
+    message = await call_error(mcp, "download_document", {"document_id": 42})
+    assert "above the download limit of 5 MB" in message
+    assert "get_document" in message
+    assert not any(r.url.path.endswith("/download/") for r in fake.requests)
+
+
+async def test_download_refused_when_body_exceeds_limit(
+    settings: Settings, client_factory: Callable[[Settings], PaperlessClient], fake: FakePaperless
+) -> None:
+    small = settings.model_copy(update={"paperless_max_download_mb": 1})
+    fake.json("GET", "/api/documents/42/metadata/", {"has_archive_version": True})  # size unknown
+    fake.add("GET", "/api/documents/42/download/", pdf_response(b"x" * (1_048_576 + 1)))
+    async with Client(create_server(small, client_factory(small))) as c:
+        message = await call_error(c, "download_document", {"document_id": 42})
+    assert "above the download limit of 1 MB" in message
+
+
+async def test_download_missing_document(mcp: Client, fake: FakePaperless) -> None:
+    message = await call_error(mcp, "download_document", {"document_id": 7})
+    assert "404" in message
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        (None, None),
+        ("inline", None),
+        ('attachment; filename="plain.pdf"', "plain.pdf"),
+        ('attachment; filename="../../etc/passwd"', "passwd"),
+        ('attachment; filename="C:\\\\temp\\\\x.pdf"', "x.pdf"),
+        ("attachment; filename*=utf-8''%C3%A4rger.pdf", "\u00e4rger.pdf"),
+    ],
+)
+def test_filename_from_disposition(header: str | None, expected: str | None) -> None:
+    assert filename_from_disposition(header) == expected

@@ -3,15 +3,27 @@
 # NOTE: no ``from __future__ import annotations`` here - the MCP SDK introspects
 # the real annotation objects to build JSON schemas for tool arguments.
 
+import base64
 import datetime as dt
+import hashlib
+import json
+import logging
 from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
-from mcp.types import ToolAnnotations
+from mcp.types import (
+    BlobResourceContents,
+    CallToolResult,
+    EmbeddedResource,
+    TextContent,
+    ToolAnnotations,
+)
 from pydantic import Field
 
 from . import __version__
+from .client import filename_from_disposition
 from .context import AppContext
+from .errors import DownloadTooLargeError
 from .formatting import (
     LIST_FIELDS,
     load_name_maps,
@@ -23,6 +35,8 @@ from .formatting import (
     summarize_task,
 )
 from .guard import tool_errors
+
+log = logging.getLogger(__name__)
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False, idempotent_hint=True)
 
@@ -199,6 +213,74 @@ def register_read_tools(server: MCPServer, app: AppContext) -> None:  # noqa: C9
             )
             result.update(slice_content(doc.get("content"), content_offset, limit))
         return result
+
+    @server.tool(title="Download document file", annotations=READ_ONLY)
+    @tool_errors
+    async def download_document(
+        document_id: Annotated[int, Field(ge=1, description="Paperless document id")],
+        version: Annotated[
+            Literal["archive", "original"],
+            Field(
+                description="'archive' = searchable PDF/A made by Paperless (falls back to the "
+                "original if there is none), 'original' = the file as uploaded"
+            ),
+        ] = "archive",
+    ) -> CallToolResult:
+        """Download the document file itself (usually a PDF) as an embedded resource.
+
+        Use this when layout, stamps, signatures or images matter. For the text alone,
+        get_document is cheaper. Files above the server's size limit are refused.
+        """
+        meta = await client.get_document_metadata(document_id)
+        original = version == "original" or not meta.get("has_archive_version")
+        expected = meta.get("original_size" if original else "archive_size")
+        limit_mb = settings.paperless_max_download_mb
+        limit = limit_mb * 1_048_576
+        if isinstance(expected, int) and expected > limit:
+            raise DownloadTooLargeError(document_id, expected, limit_mb)
+
+        response = await client.download_document(document_id, original=original)
+        data = response.content
+        if len(data) > limit:
+            raise DownloadTooLargeError(document_id, len(data), limit_mb)
+
+        mime_type = (response.headers.get("content-type") or "").split(";")[0].strip() or (
+            meta.get("original_mime_type") if original else "application/pdf"
+        )
+        effective = "original" if original else "archive"
+        filename = (
+            filename_from_disposition(response.headers.get("content-disposition"))
+            or (meta.get("original_filename") if original else None)
+            or f"document-{document_id}"
+        )
+        summary: dict[str, Any] = {
+            "document_id": document_id,
+            "version": effective,
+            "filename": filename,
+            "mime_type": mime_type,
+            "size_bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "url": f"{base_url}/documents/{document_id}/details",
+        }
+        if effective != version:
+            summary["note"] = "No archived version exists; returned the original file."
+        log.info(
+            "document downloaded",
+            extra={"document_id": document_id, "version": effective, "size_bytes": len(data)},
+        )
+        return CallToolResult(
+            content=[
+                TextContent(text=json.dumps(summary, ensure_ascii=False)),
+                EmbeddedResource(
+                    resource=BlobResourceContents(
+                        uri=f"paperless://documents/{document_id}/{effective}",
+                        mime_type=mime_type,
+                        blob=base64.b64encode(data).decode("ascii"),
+                    )
+                ),
+            ],
+            structured_content=summary,
+        )
 
     @server.tool(title="Get document notes", annotations=READ_ONLY)
     @tool_errors
