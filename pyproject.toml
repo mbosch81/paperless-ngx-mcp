@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.25"]
+requires = ["hatchling>=1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
@@ -29,7 +29,7 @@ dependencies = [
     "pydantic>=2.10,<3",
     "pydantic-settings>=2.7,<3",
     "starlette>=0.45",
-    "uvicorn>=0.34",
+    "uvicorn>=0.57.0",
 ]
 
 [project.scripts]
@@ -45,7 +45,7 @@ dev = [
     "pytest>=8.3",
     "anyio>=4.6",
     "pytest-cov>=6.0",
-    "ruff>=0.9",
+    "ruff>=0.17.7",
     "mypy>=1.14",
     "pip-audit>=2.7",
 ]
