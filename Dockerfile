@@ -4,7 +4,7 @@
 # ---------------------------------------------------------------------------
 ARG PYTHON_VERSION=3.12
 
-FROM ghcr.io/astral-sh/uv:0.13 AS uv
+FROM ghcr.io/astral-sh/uv:0.14 AS uv
 
 # ---- builder: resolve the locked dependency set into /opt/venv -------------
 FROM python:${PYTHON_VERSION}-slim AS builder
