@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.25"]
+requires = ["hatchling>=1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
@@ -24,12 +24,12 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "mcp>=2.3,<3",
+    "mcp>=2.4.0,<3",
     "httpx>=0.28,<1",
     "pydantic>=2.10,<3",
     "pydantic-settings>=2.7,<3",
-    "starlette>=0.45",
-    "uvicorn>=0.34",
+    "starlette>=1.11.2",
+    "uvicorn>=0.58.0",
 ]
 
 [project.scripts]
@@ -45,8 +45,8 @@ dev = [
     "pytest>=8.3",
     "anyio>=4.6",
     "pytest-cov>=6.0",
-    "ruff>=0.9",
-    "mypy>=1.14",
+    "ruff>=0.17.8",
+    "mypy>=2.5.0",
     "pip-audit>=2.7",
 ]
 
